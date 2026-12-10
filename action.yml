@@ -1,0 +1,56 @@
+name: 'FlutterGuard APK Scan'
+description: 'Scan a Flutter APK locally with the FlutterGuard CLI and upload a redacted SARIF report to code scanning'
+author: 'Anas Fikhi'
+branding:
+  icon: 'shield'
+  color: 'green'
+inputs:
+  apk-path:
+    description: 'Path to the APK to scan, relative to the caller workspace'
+    required: true
+  json-path:
+    description: 'Path for the JSON report'
+    required: false
+    default: 'flutterguard-report.json'
+  sarif-path:
+    description: 'Path for the SARIF report uploaded to code scanning'
+    required: false
+    default: 'flutterguard-report.sarif'
+  fail-on:
+    description: 'Confidence gate: the step fails when a confirmed artifact fact is found'
+    required: false
+    default: 'confirmed'
+  flutterguard-ref:
+    description: 'Ref of anasfik/FlutterGuard to build the CLI from; empty uses the default branch'
+    required: false
+    default: ''
+runs:
+  using: 'composite'
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: actions/checkout@v4
+      with:
+        repository: anasfik/FlutterGuard
+        ref: ${{ inputs.flutterguard-ref }}
+        path: .flutterguard-src
+    - uses: gradle/actions/setup-gradle@v4
+    - name: Build the FlutterGuard CLI from source
+      shell: bash
+      working-directory: .flutterguard-src
+      run: ./gradlew --no-daemon :cli:installDist
+    - name: Scan the APK
+      shell: bash
+      run: |
+        mkdir -p "$(dirname "${{ inputs.json-path }}")" "$(dirname "${{ inputs.sarif-path }}")"
+        .flutterguard-src/cli/build/install/flutterguard/bin/flutterguard scan \
+          "${{ inputs.apk-path }}" \
+          --json "${{ inputs.json-path }}" \
+          --sarif "${{ inputs.sarif-path }}" \
+          --fail-on "${{ inputs.fail-on }}"
+    - name: Upload SARIF to code scanning
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.sarif-path }}
